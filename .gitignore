@@ -1,0 +1,27 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+build/
+*.g.dart
+*.freezed.dart
+*.class
+*.lock
+.pubspec.lock
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Laravel backend dependencies and caches (source files are kept)
+visit-people-crm/vendor/
+visit-people-crm/node_modules/
+visit-people-crm/storage/logs/
+visit-people-crm/storage/framework/cache/
+visit-people-crm/storage/framework/sessions/
+visit-people-crm/storage/framework/views/
+visit-people-crm/bootstrap/cache/
+visit-people-crm/.env

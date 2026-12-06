@@ -1,0 +1,57 @@
+name: visit_people_crm
+description: A high-performance, offline-first Field Sales & B2B CRM for field representatives.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.19.0
+  google_fonts: ^6.2.1
+  
+  # State Management & Routing
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+  go_router: ^14.2.1
+  
+  # Local Storage & Database
+  drift: ^2.20.0
+  sqlite3_flutter_libs: ^0.5.25
+  path_provider: ^2.1.3
+  path: ^1.9.0
+
+  # Freezed Code Generation
+  freezed_annotation: ^2.4.4
+  
+  # Networking & API
+  dio: ^5.7.0
+  google_generative_ai: ^0.4.5
+  googleapis: ^13.2.0
+  google_sign_in: ^6.2.1
+  
+  # Utilities
+  image_picker: ^1.1.2
+  flutter_image_compress: ^2.3.0
+  geolocator: ^13.0.1
+  url_launcher: ^6.3.0
+  flutter_local_notifications: ^18.0.0
+  timezone: ^0.9.4
+  uuid: ^4.4.0
+  shared_preferences: ^2.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  drift_dev: ^2.20.0
+  build_runner: ^2.4.9
+  riverpod_generator: ^2.4.0
+  freezed: ^2.5.7
+
+flutter:
+  uses-material-design: true
