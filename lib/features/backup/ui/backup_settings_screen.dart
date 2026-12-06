@@ -19,6 +19,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
   bool _busy = false;
   String? _status;
   bool _auto = false;
+  bool _signedIn = false;
   DateTime? _lastBackup;
   List<DriveFile> _backups = [];
 
@@ -32,10 +33,46 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
     final service = ref.read(backupRestoreServiceProvider);
     final auto = await service.autoBackupEnabled;
     final last = await service.lastBackupAt;
+    final signedIn = await service.isSignedIn;
     if (!mounted) return;
     setState(() {
       _auto = auto;
       _lastBackup = last;
+      _signedIn = signedIn;
+    });
+  }
+
+  Future<void> _signIn() async {
+    setState(() {
+      _busy = true;
+      _status = 'Signing in to Google Drive…';
+    });
+    final service = ref.read(backupRestoreServiceProvider);
+    final result = await service.signIn();
+    if (!mounted) return;
+    if (result is Success<bool>) {
+      setState(() {
+        _signedIn = true;
+        _status = 'Signed in to Google Drive.';
+      });
+      await _listBackups();
+      await _loadPreferences();
+    } else {
+      setState(() {
+        _busy = false;
+        _signedIn = false;
+        _status = 'Sign-in failed: ${result is Failure<bool> ? result.message : 'unknown error'}';
+      });
+    }
+  }
+
+  Future<void> _signOut() async {
+    await ref.read(backupRestoreServiceProvider).signOut();
+    if (!mounted) return;
+    setState(() {
+      _signedIn = false;
+      _backups = [];
+      _status = 'Signed out of Google Drive.';
     });
   }
 
@@ -44,10 +81,12 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
       _busy = true;
       _status = 'Signing in and uploading database…';
     });
-    final result = await ref.read(backupRestoreServiceProvider).createAndUploadBackup();
+    final service = ref.read(backupRestoreServiceProvider);
+    final result = await service.createAndUploadBackup();
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _signedIn = true;
       _status = switch (result) {
         Success() => 'Backup uploaded to Google Drive.',
         Failure(message: final msg) => 'Backup failed: $msg',
@@ -60,10 +99,13 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
 
   Future<void> _listBackups() async {
     setState(() => _busy = true);
-    final result = await ref.read(backupRestoreServiceProvider).listBackups();
+    final service = ref.read(backupRestoreServiceProvider);
+    final result = await service.listBackups();
+    final signedIn = await service.isSignedIn;
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _signedIn = signedIn;
       if (result is Success<List<DriveFile>>) _backups = result.data;
       if (result is Failure<List<DriveFile>>) {
         _status = 'Could not list backups: ${result.message}';
@@ -147,6 +189,39 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                     style: TextStyle(color: AppTheme.muted, fontSize: 13, height: 1.4),
                   ),
                   const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      if (_signedIn)
+                        const Chip(
+                          avatar: Icon(Icons.check_circle, color: AppTheme.success, size: 18),
+                          label: Text('Signed in'),
+                        )
+                      else
+                        const Chip(
+                          avatar: Icon(Icons.account_circle_outlined, size: 18),
+                          label: Text('Not signed in'),
+                        ),
+                      const Spacer(),
+                      if (_signedIn)
+                        TextButton.icon(
+                          onPressed: _busy ? null : _signOut,
+                          icon: const Icon(Icons.logout),
+                          label: const Text('Sign out'),
+                        ),
+                    ],
+                  ),
+                  if (!_signedIn) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _signIn,
+                        icon: const Icon(Icons.login),
+                        label: const Text('Sign in with Google'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Auto backup',

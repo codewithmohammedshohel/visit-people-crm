@@ -20,6 +20,8 @@ class DriveFile {
 
 abstract class DriveBackupProvider {
   Future<Result<bool>> signIn();
+  Future<bool> isSignedIn();
+  Future<void> signOut();
   Future<Result<String>> uploadBackup(File databaseFile);
   Future<Result<File>> downloadBackup(String fileId, String destinationPath);
   Future<Result<List<DriveFile>>> listBackups();
@@ -37,7 +39,8 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
   @override
   Future<Result<bool>> signIn() async {
     try {
-      final account = _signIn.currentUser ?? await _signIn.signInSilently() ?? await _signIn.signIn();
+      final account =
+          _signIn.currentUser ?? await _signIn.signInSilently() ?? await _signIn.signIn();
       if (account == null) return const Result.failure('Google sign-in was cancelled.');
       return const Result.success(true);
     } on Exception catch (e) {
@@ -45,17 +48,38 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
     }
   }
 
+  @override
+  Future<bool> isSignedIn() async {
+    return (_signIn.currentUser ?? await _signIn.signInSilently()) != null;
+  }
+
+  @override
+  Future<void> signOut() async {
+    try {
+      await _signIn.signOut();
+    } on Exception {
+      // Sign-out failures are non-fatal.
+    }
+  }
+
+  /// Resolve an authenticated header set, automatically triggering the
+  /// interactive sign-in flow when no silently-authenticated user exists.
   Future<Map<String, String>?> _authHeaders() async {
-    final account = _signIn.currentUser ?? await _signIn.signInSilently();
+    var account = _signIn.currentUser ?? await _signIn.signInSilently();
+    account ??= await _signIn.signIn(); // automatic interactive sign-in fallback
     if (account == null) return null;
-    return account.authHeaders;
+    try {
+      return await account.authHeaders;
+    } on Exception {
+      return null;
+    }
   }
 
   @override
   Future<Result<String>> uploadBackup(File databaseFile) async {
     try {
       final headers = await _authHeaders();
-      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      if (headers == null) return const Result.failure('Google sign-in was cancelled. Please sign in to Google Drive.');
       if (!await databaseFile.exists()) {
         return const Result.failure('Local database is missing.');
       }
@@ -87,7 +111,7 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
   Future<Result<File>> downloadBackup(String fileId, String destinationPath) async {
     try {
       final headers = await _authHeaders();
-      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      if (headers == null) return const Result.failure('Google sign-in was cancelled. Please sign in to Google Drive.');
       final response = await http.get(
         Uri.parse('https://www.googleapis.com/drive/v3/files/$fileId?alt=media'),
         headers: headers,
@@ -107,7 +131,7 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
   Future<Result<List<DriveFile>>> listBackups() async {
     try {
       final headers = await _authHeaders();
-      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      if (headers == null) return const Result.failure('Google sign-in was cancelled. Please sign in to Google Drive.');
       final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
         'q': "name contains 'visitpeople_backup' and trashed = false",
         'fields': 'files(id,name,createdTime)',
@@ -165,6 +189,12 @@ class BackupRestoreService {
     if (raw == null) return null;
     return DateTime.tryParse(raw);
   }
+
+  Future<bool> get isSignedIn => _drive.isSignedIn();
+
+  Future<Result<bool>> signIn() => _drive.signIn();
+
+  Future<void> signOut() => _drive.signOut();
 
   Future<Result<String>> createAndUploadBackup() async {
     final signedIn = await _drive.signIn();
