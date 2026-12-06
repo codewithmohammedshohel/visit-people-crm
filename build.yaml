@@ -1,0 +1,7 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        enabled: true
+        generate_for:
+          - lib/features/leads/database/database.dart
