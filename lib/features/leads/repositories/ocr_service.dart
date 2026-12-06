@@ -128,13 +128,35 @@ class OcrService {
   Future<CardScanResult> extractCard(
     List<int> imageBytes, {
     required String apiKey,
+  }) =>
+      extractCardMulti([imageBytes], apiKey: apiKey);
+
+  /// Scans both sides of a visiting card. [images] = [front, back] (either may
+  /// be omitted). With a Gemini key, both images are sent in one multimodal
+  /// request; without a key, free on-device OCR reads both and merges text.
+  Future<CardScanResult> extractCardMulti(
+    List<List<int>> images, {
+    required String apiKey,
   }) async {
-    if (apiKey.trim().isEmpty) {
-      // No Gemini credentials: fall back to free, on-device OCR + heuristics.
-      return _extractOnDevice(imageBytes);
+    final usable = images.where((bytes) => bytes.isNotEmpty).toList();
+    if (usable.isEmpty) {
+      return const CardScanResult(
+        contactPersonName: '',
+        designation: '',
+        businessName: '',
+        phoneNumbers: [],
+        email: '',
+        website: '',
+        fullAddress: '',
+        businessCategory: 'Other',
+      );
     }
 
-    final body = _buildRequestBody(imageBytes);
+    if (apiKey.trim().isEmpty) {
+      return _extractOnDeviceMulti(usable);
+    }
+
+    final body = _buildRequestBodyMulti(usable);
 
     // Discover models actually enabled for this key/project; fall back to a
     // hard-coded list of stable supported models if listing fails.
@@ -192,6 +214,43 @@ class OcrService {
     }
   }
 
+  Future<CardScanResult> _extractOnDeviceMulti(List<List<int>> images) async {
+    final texts = <String>[];
+    for (final bytes in images) {
+      final text = await _recognizeText(bytes);
+      if (text.trim().isNotEmpty) texts.add(text);
+    }
+    if (texts.isEmpty) {
+      return const CardScanResult(
+        contactPersonName: '',
+        designation: '',
+        businessName: '',
+        phoneNumbers: [],
+        email: '',
+        website: '',
+        fullAddress: '',
+        businessCategory: 'Other',
+      );
+    }
+    return CardScanResult.fromText(texts.join('\n'));
+  }
+
+  Future<String> _recognizeText(List<int> imageBytes) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/card_${DateTime.now().microsecondsSinceEpoch}.jpg');
+    await file.writeAsBytes(imageBytes);
+    try {
+      final recognizer = mlkit.TextRecognizer(script: mlkit.TextRecognitionScript.latin);
+      final recognized = await recognizer.processImage(mlkit.InputImage.fromFilePath(file.path));
+      await recognizer.close();
+      return recognized.text;
+    } on Exception {
+      return '';
+    } finally {
+      try { await file.delete(); } on Exception { /* ignore */ }
+    }
+  }
+
   Future<List<String>> _resolveCandidateModels(String apiKey) async {
     final supported = await _listSupportedModels(apiKey);
     if (supported.isEmpty) return _candidateModels;
@@ -244,7 +303,10 @@ class OcrService {
     }
   }
 
-  Map<String, dynamic> _buildRequestBody(List<int> imageBytes) {
+  Map<String, dynamic> _buildRequestBody(List<int> imageBytes) =>
+      _buildRequestBodyMulti([imageBytes]);
+
+  Map<String, dynamic> _buildRequestBodyMulti(List<List<int>> images) {
     const schema = {
       'type': 'OBJECT',
       'properties': {
@@ -280,16 +342,19 @@ class OcrService {
         {
           'parts': [
             {
-              'text': 'Read this visiting card and extract all contact details. '
+              'text': 'Read BOTH SIDES of this visiting card (front and back). '
+                  'Merge details from every image into one contact record. '
                   'Return only the structured JSON defined by the schema. '
                   'Use an empty string or empty list when a field is missing.',
             },
-            {
-              'inline_data': {
-                'mime_type': 'image/jpeg',
-                'data': base64Encode(imageBytes),
+            ...images.map(
+              (imageBytes) => {
+                'inline_data': {
+                  'mime_type': 'image/jpeg',
+                  'data': base64Encode(imageBytes),
+                },
               },
-            },
+            ),
           ],
         },
       ],

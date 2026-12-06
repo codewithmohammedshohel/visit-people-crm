@@ -3,13 +3,10 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/services/config_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -137,69 +134,12 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
   }
 
   Future<void> _scanCard() async {
-    setState(() => _busy = true);
-    try {
-      final picker = ImagePicker();
-      final XFile? image = await showModalBottomSheet<XFile>(
-        context: context,
-        builder: (context) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Choose card image',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 16),
-                ListTile(
-                  leading: const Icon(Icons.photo_camera, size: 30, color: AppTheme.brand),
-                  title: const Text('Take photo'),
-                  onTap: () async {
-                    final file = await picker.pickImage(
-                        source: ImageSource.camera, imageQuality: 90);
-                    if (context.mounted) Navigator.pop(context, file);
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.photo_library, size: 30, color: AppTheme.success),
-                  title: const Text('Choose from gallery'),
-                  onTap: () async {
-                    final file = await picker.pickImage(
-                        source: ImageSource.gallery, imageQuality: 90);
-                    if (context.mounted) Navigator.pop(context, file);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      final picked = image;
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      final compressed = await FlutterImageCompress.compressWithList(
-        bytes,
-        quality: 78,
-        minWidth: 1400,
-        minHeight: 1400,
-      );
-      final result = await ref.read(ocrServiceProvider).extractCard(
-            compressed ?? bytes,
-            apiKey: ref.read(configProvider).geminiKey,
-          );
-      if (!mounted) return;
-      _applyScan(result);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Card details extracted — please review')),
-      );
-    } on Object catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Scan failed: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final result = await context.push<CardScanResult>('/scan');
+    if (result == null || !mounted) return;
+    _applyScan(result);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Card details extracted — please review')),
+    );
   }
 
   void _onPlaceChanged(String value) {

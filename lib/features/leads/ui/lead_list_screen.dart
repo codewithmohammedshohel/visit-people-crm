@@ -179,8 +179,10 @@ class _LeadListScreenState extends ConsumerState<LeadListScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+    return RefreshIndicator(
+      onRefresh: () => ref.read(leadListProvider.notifier).load(),
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
       itemCount: leads.length,
       separatorBuilder: (_, __) => const SizedBox(height: 2),
       itemBuilder: (context, index) {
@@ -250,6 +252,7 @@ class _LeadListScreenState extends ConsumerState<LeadListScreen> {
           ),
         );
       },
+      ),
     );
   }
 

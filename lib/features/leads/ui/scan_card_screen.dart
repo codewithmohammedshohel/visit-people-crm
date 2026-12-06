@@ -10,6 +10,9 @@ import '../../../core/theme.dart';
 import '../repositories/ocr_service.dart';
 import 'widgets/common_widgets.dart';
 
+/// Smart visiting-card scanner. Supports scanning BOTH sides (front + back)
+/// and merges every field, with a free on-device OCR fallback when no Gemini
+/// key is set or there's no internet.
 class ScanCardScreen extends ConsumerStatefulWidget {
   const ScanCardScreen({super.key});
 
@@ -18,36 +21,42 @@ class ScanCardScreen extends ConsumerStatefulWidget {
 }
 
 class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
-  File? _image;
+  File? _front;
+  File? _back;
   CardScanResult? _result;
   bool _processing = false;
   String? _error;
 
-  Future<void> _pick(ImageSource source) async {
+  Future<void> _pick(ImageSource source, {required bool isBack}) async {
     final file = await ImagePicker().pickImage(source: source, imageQuality: 90);
     if (file == null) return;
     setState(() {
-      _image = File(file.path);
+      if (isBack) { _back = File(file.path); } else { _front = File(file.path); }
       _result = null;
       _error = null;
     });
-    await _process();
+  }
+
+  Future<List<int>> _compressed(File image) async {
+    final bytes = await image.readAsBytes();
+    final compressed = await FlutterImageCompress.compressWithList(
+      bytes, quality: 78, minWidth: 1400, minHeight: 1400,
+    );
+    return compressed ?? bytes;
   }
 
   Future<void> _process() async {
-    final image = _image;
-    if (image == null) return;
+    if (_front == null && _back == null) {
+      setState(() => _error = 'Capture at least one side first.');
+      return;
+    }
     setState(() => _processing = true);
     try {
-      final bytes = await image.readAsBytes();
-      final compressed = await FlutterImageCompress.compressWithList(
-        bytes,
-        quality: 78,
-        minWidth: 1400,
-        minHeight: 1400,
-      );
-      final result = await ref.read(ocrServiceProvider).extractCard(
-            compressed ?? bytes,
+      final images = <List<int>>[];
+      if (_front != null) images.add(await _compressed(_front!));
+      if (_back != null) images.add(await _compressed(_back!));
+      final result = await ref.read(ocrServiceProvider).extractCardMulti(
+            images,
             apiKey: ref.read(configProvider).geminiKey,
           );
       if (!mounted) return;
@@ -68,82 +77,42 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 110),
         children: [
           const Text(
-            'Capture a visiting card. The image is compressed on your phone and '
-            'analysed with Gemini to pre-fill the lead form.',
+            'Capture BOTH SIDES. Front + back are analysed together. Works online '
+            '(Gemini) or fully offline (on-device OCR, no key needed).',
             style: TextStyle(fontSize: 14, color: AppTheme.muted, height: 1.4),
           ),
-          const SizedBox(height: 18),
-          Container(
-            height: 220,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.grey.shade300, width: 1.5),
-            ),
-            child: _image == null
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(Icons.credit_card, size: 72, color: Colors.grey),
-                      SizedBox(height: 10),
-                      Text('No card captured yet',
-                          style: TextStyle(color: AppTheme.muted)),
-                    ],
-                  )
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: Image.file(_image!, fit: BoxFit.contain),
-                  ),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(
-                child: SizedBox(
-                  height: 56,
-                  child: OutlinedButton.icon(
-                    onPressed: _processing ? null : () => _pick(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera),
-                    label: const Text('Camera'),
-                  ),
-                ),
-              ),
+              Expanded(child: _side('Front', _front, () {}, () => _pick(ImageSource.camera, isBack: false), () => _pick(ImageSource.gallery, isBack: false))),
               const SizedBox(width: 12),
-              Expanded(
-                child: SizedBox(
-                  height: 56,
-                  child: OutlinedButton.icon(
-                    onPressed: _processing ? null : () => _pick(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library),
-                    label: const Text('Gallery'),
-                  ),
-                ),
-              ),
+              Expanded(child: _side('Back', _back, () {}, () => _pick(ImageSource.camera, isBack: true), () => _pick(ImageSource.gallery, isBack: true))),
             ],
           ),
-          if (_processing) ...[
-            const SizedBox(height: 24),
-            const Center(child: CircularProgressIndicator()),
-            const SizedBox(height: 8),
-            const Center(child: Text('Reading card details…')),
-          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 56,
+            child: FilledButton.icon(
+              onPressed: _processing ? null : _process,
+              icon: _processing
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                  : const Icon(Icons.auto_awesome),
+              label: Text(_processing ? 'Reading both sides…' : 'Scan front + back'),
+            ),
+          ),
           if (_error != null) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.danger.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text('Could not scan: $_error',
-                  style: const TextStyle(color: AppTheme.danger)),
+              decoration: BoxDecoration(color: AppTheme.danger.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+              child: Text(_error!, style: const TextStyle(color: AppTheme.danger)),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             OutlinedButton(onPressed: _process, child: const Text('Try again')),
           ],
           if (_result != null) ...[
             const SizedBox(height: 24),
-            const SectionHeader(title: 'Extracted details'),
+            const SectionHeader(title: 'Extracted from both sides'),
             const SizedBox(height: 8),
             Card(
               child: Padding(
@@ -170,12 +139,40 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
-            onPressed: _result == null
-                ? null
-                : () => Navigator.of(context).pop(_result),
+            onPressed: _result == null ? null : () => Navigator.of(context).pop(_result),
             icon: const Icon(Icons.check),
             label: const Text('Use details in lead form'),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _side(String label, File? image, VoidCallback onClear, VoidCallback onCamera, VoidCallback onGallery) {
+    return Container(
+      height: 170,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade300, width: 1.5),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          children: [
+            Padding(padding: const EdgeInsets.all(8), child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800))),
+            Expanded(
+              child: image == null
+                  ? Icon(Icons.credit_card, size: 48, color: Colors.grey.shade400)
+                  : Image.file(image, fit: BoxFit.cover, width: double.infinity),
+            ),
+            Row(
+              children: [
+                Expanded(child: IconButton(icon: const Icon(Icons.photo_camera, size: 22), onPressed: onCamera)),
+                Expanded(child: IconButton(icon: const Icon(Icons.photo_library, size: 22), onPressed: onGallery)),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -187,11 +184,7 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 96,
-            child: Text(label,
-                style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.muted)),
-          ),
+          SizedBox(width: 96, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.muted))),
           Expanded(child: Text(value.isEmpty ? '—' : value)),
         ],
       ),
