@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart' as mlkit;
+import 'package:path_provider/path_provider.dart';
 
 class CardScanResult {
   const CardScanResult({
@@ -56,6 +59,42 @@ class CardScanResult {
         'full_address': fullAddress,
         'business_category': businessCategory,
       };
+
+  /// Build a best-effort result from raw OCR text when no Gemini API key is
+  /// available. On-device text recognition is free and needs no credentials.
+  factory CardScanResult.fromText(String text) {
+    final email = RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+').firstMatch(text)?.group(0) ?? '';
+    final phoneMatch = RegExp(r'(\+?\d[\d\s().-]{7,}\d)').firstMatch(text);
+    final phones = <String>[];
+    if (phoneMatch != null) {
+      phones.add(phoneMatch.group(0)!.replaceAll(RegExp(r'[^0-9+]'), ''));
+    }
+    final website = RegExp(r'https?://[^\s]+|www\.[^\s]+').firstMatch(text)?.group(0) ?? '';
+    final lines = text.split(RegExp(r'\r?\n'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final businessName = lines.isNotEmpty ? lines.first : '';
+    return CardScanResult(
+      contactPersonName: '',
+      designation: '',
+      businessName: businessName,
+      phoneNumbers: phones,
+      email: email,
+      website: website,
+      fullAddress: lines.length > 1 ? lines.sublist(1).join(', ') : '',
+      businessCategory: _inferCategory(text),
+    );
+  }
+
+  static String _inferCategory(String text) {
+    final t = text.toLowerCase();
+    if (t.contains('restaurant') || t.contains('restaurent') || t.contains('food')) return 'Restaurant';
+    if (t.contains('grocery') || t.contains('supermarket') || t.contains('mart')) return 'Grocery';
+    if (t.contains('pharmacy') || t.contains('medicine') || t.contains('drug')) return 'Pharmacy';
+    if (t.contains('shop') || t.contains('store') || t.contains('retail')) return 'Retail';
+    return 'Other';
+  }
 }
 
 /// Gemini Flash OCR client using the public REST `generateContent` endpoint.
@@ -91,9 +130,8 @@ class OcrService {
     required String apiKey,
   }) async {
     if (apiKey.trim().isEmpty) {
-      throw StateError(
-        'Gemini API key is missing. Open Settings → API keys to add one.',
-      );
+      // No Gemini credentials: fall back to free, on-device OCR + heuristics.
+      return _extractOnDevice(imageBytes);
     }
 
     final body = _buildRequestBody(imageBytes);
@@ -126,6 +164,32 @@ class OcrService {
       _urlForModel(candidates.isNotEmpty ? candidates.first : _candidateModels.first),
       candidates.isNotEmpty ? candidates.first : _candidateModels.first,
     );
+  }
+
+  Future<CardScanResult> _extractOnDevice(List<int> imageBytes) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/card_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    await file.writeAsBytes(imageBytes);
+    try {
+      final recognizer = mlkit.TextRecognizer(script: mlkit.TextRecognitionScript.latin);
+      final recognized = await recognizer.processImage(mlkit.InputImage.fromFilePath(file.path));
+      await recognizer.close();
+      return CardScanResult.fromText(recognized.text);
+    } on Exception {
+      // Last-resort: let the user fill the form manually; never block scanning.
+      return const CardScanResult(
+        contactPersonName: '',
+        designation: '',
+        businessName: '',
+        phoneNumbers: [],
+        email: '',
+        website: '',
+        fullAddress: '',
+        businessCategory: 'Other',
+      );
+    } finally {
+      try { await file.delete(); } on Exception { /* ignore */ }
+    }
   }
 
   Future<List<String>> _resolveCandidateModels(String apiKey) async {

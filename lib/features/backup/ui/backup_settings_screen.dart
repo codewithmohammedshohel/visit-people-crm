@@ -76,6 +76,34 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
     });
   }
 
+  Future<void> _localBackup() async {
+    setState(() => _busy = true);
+    final result = await ref.read(backupRestoreServiceProvider).createLocalBackup();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _status = switch (result) {
+        Success() => 'Local backup saved (no credentials needed).',
+        Failure(message: final msg) => 'Local backup failed: $msg',
+        Loading() => null,
+      };
+    });
+  }
+
+  Future<void> _localRestore() async {
+    setState(() => _busy = true);
+    final result = await ref.read(backupRestoreServiceProvider).restoreLocalBackup();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _status = switch (result) {
+        Success() => 'Local restore complete. Restart the app to reload data.',
+        Failure(message: final msg) => 'Local restore failed: $msg',
+        Loading() => null,
+      };
+    });
+  }
+
   Future<void> _backup() async {
     setState(() {
       _busy = true;
@@ -252,6 +280,34 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                       icon: const Icon(Icons.folder_open),
                       label: const Text('List saved backups'),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  const SectionHeader(title: 'No-credential local backup'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : _localBackup,
+                            icon: const Icon(Icons.save_alt),
+                            label: const Text('Local backup'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : _localRestore,
+                            icon: const Icon(Icons.restore_page),
+                            label: const Text('Local restore'),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

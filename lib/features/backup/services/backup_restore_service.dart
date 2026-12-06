@@ -250,6 +250,36 @@ class BackupRestoreService {
     return result;
   }
 
+  /// No-credential local backup: copies the SQLite DB to a private file.
+  Future<Result<String>> createLocalBackup() async {
+    try {
+      final db = await databaseFile;
+      if (!await db.exists()) return const Result.failure('Local database is missing.');
+      final dir = await getApplicationDocumentsDirectory();
+      final backup = File(p.join(dir.path, 'visitpeople_local_backup.sqlite'));
+      if (await backup.exists()) await backup.delete();
+      await db.copy(backup.path);
+      return Result.success(backup.path);
+    } on Exception catch (e) {
+      return Result.failure('Local backup failed: $e');
+    }
+  }
+
+  /// No-credential local restore from the private backup file.
+  Future<Result<void>> restoreLocalBackup() async {
+    try {
+      final db = await databaseFile;
+      final dir = await getApplicationDocumentsDirectory();
+      final backup = File(p.join(dir.path, 'visitpeople_local_backup.sqlite'));
+      if (!await backup.exists()) return const Result.failure('No local backup found.');
+      if (await db.exists()) await db.delete();
+      await backup.copy(db.path);
+      return const Result.success(null);
+    } on Exception catch (e) {
+      return Result.failure('Local restore failed: $e');
+    }
+  }
+
   Future<Result<void>> restoreBackup(String fileId) async {
     final db = await databaseFile;
     final temp = File('${db.path}.restore');

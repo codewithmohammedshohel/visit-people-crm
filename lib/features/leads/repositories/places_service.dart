@@ -61,7 +61,11 @@ class PlacesService {
   static const _base = 'https://maps.googleapis.com/maps/api/place';
 
   Future<List<PlacePrediction>> autocomplete(String input) async {
-    if (input.trim().length < 3 || _apiKey.trim().isEmpty) return [];
+    if (input.trim().length < 3) return [];
+    if (_apiKey.trim().isEmpty) {
+      // Free no-credential fallback: OpenStreetMap Nominatim.
+      return _nominatimAutocomplete(input);
+    }
     try {
       final response = await _dio.get(
         '$_base/autocomplete/json',
@@ -92,7 +96,9 @@ class PlacesService {
   }
 
   Future<PlaceDetails?> details(String placeId) async {
-    if (_apiKey.trim().isEmpty) return null;
+    if (_apiKey.trim().isEmpty) {
+      return _nominatimDetails(placeId);
+    }
     try {
       final response = await _dio.get(
         '$_base/details/json',
@@ -124,7 +130,10 @@ class PlacesService {
   }
 
   Future<List<NearbyPlace>> nearby(double lat, double lng, {int radius = 1000}) async {
-    if (_apiKey.trim().isEmpty) return [];
+    if (_apiKey.trim().isEmpty) {
+      // Free no-credential fallback: Overpass API.
+      return _overpassNearby(lat, lng, radius);
+    }
     try {
       final response = await _dio.get(
         '$_base/nearbysearch/json',
@@ -154,6 +163,85 @@ class PlacesService {
           })
           .where((p) => p.name.isNotEmpty)
           .toList();
+    } on Exception {
+      return [];
+    }
+  }
+
+  Future<List<PlacePrediction>> _nominatimAutocomplete(String input) async {
+    try {
+      final response = await _dio.get(
+        'https://nominatim.openstreetmap.org/search',
+        queryParameters: {'format': 'json', 'q': input, 'limit': 5},
+        options: Options(headers: {'User-Agent': 'VisitPeopleCRM/1.0'}, receiveTimeout: const Duration(seconds: 8)),
+      );
+      final results = response.data as List<dynamic>? ?? [];
+      return results.whereType<Map<String, dynamic>>().map((r) {
+        final name = '${r['name'] ?? r['display_name'] ?? ''}';
+        final display = '${r['display_name'] ?? ''}';
+        final lat = r['lat']; final lon = r['lon'];
+        return PlacePrediction(
+          placeId: 'nominatim:$lat,$lon',
+          description: display,
+          mainText: name.isNotEmpty ? name : display,
+        );
+      }).toList();
+    } on Exception {
+      return [];
+    }
+  }
+
+  Future<PlaceDetails?> _nominatimDetails(String placeId) async {
+    try {
+      final id = placeId.startsWith('nominatim:') ? placeId.substring(10) : placeId;
+      final parts = id.split(',');
+      if (parts.length != 2) return null;
+      final response = await _dio.get(
+        'https://nominatim.openstreetmap.org/reverse',
+        queryParameters: {'format': 'json', 'lat': parts[0], 'lon': parts[1]},
+        options: Options(headers: {'User-Agent': 'VisitPeopleCRM/1.0'}, receiveTimeout: const Duration(seconds: 8)),
+      );
+      final r = response.data as Map<String, dynamic>?;
+      if (r == null) return null;
+      return PlaceDetails(
+        name: '${r['name'] ?? ''}',
+        address: '${r['display_name'] ?? ''}',
+        phone: '',
+        website: '',
+        lat: double.tryParse(parts[0]) ?? 0,
+        lng: double.tryParse(parts[1]) ?? 0,
+        category: 'Other',
+      );
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<List<NearbyPlace>> _overpassNearby(double lat, double lng, int radius) async {
+    try {
+      const query = '''[out:json][timeout:25];(node["amenity"~"restaurant|cafe|pharmacy"](around:RADIUS,LAT,LNG);node["shop"](around:RADIUS,LAT,LNG););out body;''';
+      final q = query.replaceAll('RADIUS', '$radius').replaceAll('LAT', '$lat').replaceAll('LNG', '$lng');
+      final response = await _dio.post(
+        'https://overpass-api.de/api/interpreter',
+        data: q,
+        options: Options(contentType: 'text/plain', headers: {'User-Agent': 'VisitPeopleCRM/1.0'}, receiveTimeout: const Duration(seconds: 25)),
+      );
+      final elements = response.data['elements'] as List<dynamic>? ?? [];
+      return elements.whereType<Map<String, dynamic>>().map((e) {
+        final tags = e['tags'] as Map<String, dynamic>? ?? {};
+        final name = '${tags['name'] ?? ''}';
+        final amenity = '${tags['amenity'] ?? ''}';
+        final shop = '${tags['shop'] ?? ''}';
+        final type = '$amenity $shop';
+        return NearbyPlace(
+          name: name.isNotEmpty ? name : 'Unnamed business',
+          address: '${tags['addr:street'] ?? ''} ${tags['addr:housenumber'] ?? ''}'.trim(),
+          lat: (e['lat'] as num?)?.toDouble() ?? 0,
+          lng: (e['lon'] as num?)?.toDouble() ?? 0,
+          phone: '${tags['phone'] ?? tags['contact:phone'] ?? ''}',
+          category: type.contains('pharmacy') ? 'Pharmacy' : (type.contains('restaurant') || type.contains('cafe') ? 'Restaurant' : 'Retail'),
+        );
+      }).where((p) => p.name.isNotEmpty).toList();
     } on Exception {
       return [];
     }
