@@ -76,7 +76,7 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
       _lng = existing.lng;
     }
     final prefill = widget.prefill;
-    if (prefill != null) _applyScan(prefill);
+    if (prefill != null) _applyScan(prefill, markNeedsBuild: false);
     final nearby = widget.nearbyPrefill;
     if (nearby != null) {
       setState(() {
@@ -101,8 +101,8 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
     return raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
   }
 
-  void _applyScan(CardScanResult result) {
-    setState(() {
+  void _applyScan(CardScanResult result, {bool markNeedsBuild = true}) {
+    void apply() {
       _name.text = result.contactPersonName;
       _designation.text = result.designation;
       _business.text = result.businessName;
@@ -118,7 +118,13 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
       } else if (_category == BusinessCategory.pharmacy) {
         _packages.add('Pharmacy POS');
       }
-    });
+    }
+
+    if (markNeedsBuild && mounted) {
+      setState(apply);
+    } else {
+      apply();
+    }
   }
 
   @override
