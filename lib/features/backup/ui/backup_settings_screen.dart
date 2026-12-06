@@ -48,22 +48,71 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
       _status = 'Signing in to Google Drive…';
     });
     final service = ref.read(backupRestoreServiceProvider);
-    final result = await service.signIn();
-    if (!mounted) return;
-    if (result is Success<bool>) {
-      setState(() {
-        _signedIn = true;
-        _status = 'Signed in to Google Drive.';
-      });
-      await _listBackups();
-      await _loadPreferences();
-    } else {
+    try {
+      final result = await service.signIn();
+      if (!mounted) return;
+      if (result is Success<bool>) {
+        setState(() {
+          _signedIn = true;
+          _status = 'Signed in to Google Drive.';
+        });
+        await _listBackups();
+        await _loadPreferences();
+      } else {
+        final msg = result is Failure<bool> ? result.message : 'unknown error';
+        setState(() {
+          _busy = false;
+          _signedIn = false;
+          _status = 'Sign-in failed: $msg';
+        });
+        _showSignInHelp(msg);
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      final msg = '$e';
       setState(() {
         _busy = false;
         _signedIn = false;
-        _status = 'Sign-in failed: ${result is Failure<bool> ? result.message : 'unknown error'}';
+        _status = 'Sign-in failed: $msg';
       });
+      _showSignInHelp(msg);
     }
+  }
+
+  void _showSignInHelp(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text(message),
+        action: SnackBarAction(
+          label: 'Help',
+          onPressed: () {
+            showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Google Drive sign-in'),
+                content: const Text(
+                  'DEVELOPER_ERROR 10 usually means OAuth misconfiguration:\n\n'
+                  '• Google OAuth Web Client ID in Settings must match Google Cloud.\n'
+                  '• Android package `com.visitpeople.visit_people_crm` must match.\n'
+                  '• Register debug AND release SHA-1 fingerprints.\n'
+                  '• Add up-to-date `android/app/google-services.json`.\n'
+                  '• Enable Google Drive API.\n\n'
+                  'Network failure? Check internet; local backup still works.',
+                ),
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _signOut() async {

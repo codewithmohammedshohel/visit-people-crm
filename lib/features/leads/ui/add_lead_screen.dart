@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/services/location_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -216,9 +218,29 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
     });
   }
 
+  Future<void> _ensureCoordinates() async {
+    if (_lat != null && _lng != null) return;
+    try {
+      final location = LocationService();
+      final serviceEnabled = await location.isLocationServiceEnabled();
+      if (!serviceEnabled) return;
+      final granted = await location.requestLocationPermission();
+      if (!granted) return;
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 20),
+      );
+      _lat = position.latitude;
+      _lng = position.longitude;
+    } on Object {
+      // Save null safely if GPS/permission fails.
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _busy = true);
+    await _ensureCoordinates();
     final existing = widget.lead;
     final int? id;
     if (existing != null) {

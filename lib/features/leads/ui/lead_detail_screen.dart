@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/network/result.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -108,6 +110,39 @@ class _LeadDetailViewState extends ConsumerState<_LeadDetailView> {
         backgroundColor: ok ? AppTheme.success : AppTheme.danger,
       ),
     );
+  }
+
+  Future<void> _tagLocation(Lead lead) async {
+    final location = LocationService();
+    try {
+      if (!await location.isLocationServiceEnabled()) {
+        _toast('Location services are disabled.');
+        return;
+      }
+      if (!await location.requestLocationPermission()) {
+        _toast('Location permission denied.');
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 20),
+      );
+      final updated = lead.copyWith(
+        lat: Value(position.latitude),
+        lng: Value(position.longitude),
+        updatedAt: DateTime.now(),
+      );
+      await ref.read(leadListProvider.notifier).update(updated);
+      ref.invalidate(leadDetailProvider(lead.id));
+      _toast('GPS tagged for this lead.');
+    } on Object catch (e) {
+      _toast('Could not tag GPS: $e');
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _scheduleFollowUp() async {
@@ -381,7 +416,10 @@ class _LeadDetailViewState extends ConsumerState<_LeadDetailView> {
         ],
       ),
       bottomNavigationBar: SafeArea(
-        child: _ActionBar(lead: lead),
+        child: _ActionBar(
+          lead: lead,
+          onTagLocation: () => _tagLocation(lead),
+        ),
       ),
     );
   }
@@ -472,8 +510,9 @@ class _InfoCard extends StatelessWidget {
 }
 
 class _ActionBar extends StatelessWidget {
-  const _ActionBar({required this.lead});
+  const _ActionBar({required this.lead, required this.onTagLocation});
   final Lead lead;
+  final VoidCallback onTagLocation;
 
   @override
   Widget build(BuildContext context) {
@@ -500,8 +539,14 @@ class _ActionBar extends StatelessWidget {
           _action(Icons.facebook, 'Facebook', AppTheme.brand, () {
             PhoneUtils.facebook(context, lead.businessName, savedUrl: null);
           }),
-          _action(Icons.navigation, 'Navigate', AppTheme.accent,
-              () => PhoneUtils.navigate(context, lead.lat, lead.lng)),
+          _action(
+            Icons.navigation,
+            'Navigate',
+            AppTheme.accent,
+            (lead.lat == null || lead.lng == null)
+                ? onTagLocation
+                : () => PhoneUtils.navigate(context, lead.lat, lead.lng),
+          ),
           _action(Icons.language, 'Web', const Color(0xFF0891B2), () {
             PhoneUtils.openUrl(context, lead.website);
           }),

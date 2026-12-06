@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -31,7 +32,7 @@ abstract class DriveBackupProvider {
 class GoogleDriveBackupProvider implements DriveBackupProvider {
   GoogleDriveBackupProvider({required String serverClientId})
       : _signIn = GoogleSignIn(
-          scopes: const ['https://www.googleapis.com/auth/drive.file'],
+          scopes: const [drive.DriveApi.driveFileScope],
           // `clientId` is used on iOS/macOS; `serverClientId` is the Google
           // OAuth *Web* client ID used by Android. Both point at the same
           // client ID configured in Google Cloud / app Settings.

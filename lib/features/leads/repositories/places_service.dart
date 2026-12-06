@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/config_service.dart';
@@ -134,19 +135,40 @@ class PlacesService {
       // Free no-credential fallback: Overpass API.
       return _overpassNearby(lat, lng, radius);
     }
+    final query = {
+      'location': '$lat,$lng',
+      'radius': '$radius',
+      'key': _apiKey.trim(),
+      'language': 'en',
+    };
+    final safeQuery = {...query, 'key': '<redacted>'};
+    debugPrint('Places Nearby request: $_base/nearbysearch/json $safeQuery');
     try {
       final response = await _dio.get(
         '$_base/nearbysearch/json',
-        queryParameters: {
-          'location': '$lat,$lng',
-          'radius': radius,
-          'key': _apiKey.trim(),
-          'language': 'en',
-        },
+        queryParameters: query,
         options: Options(receiveTimeout: const Duration(seconds: 10)),
       );
-      final results = response.data['results'] as List<dynamic>? ?? [];
-      return results
+      debugPrint(
+        'Places Nearby response: HTTP ${response.statusCode} body=${response.data}',
+      );
+      final data = response.data as Map<String, dynamic>? ?? {};
+      final status = '${data['status'] ?? ''}';
+      if (status.isNotEmpty && status != 'OK') {
+        debugPrint(
+          'Places Nearby error status=$status '
+          'error_message=${data['error_message'] ?? ''}',
+        );
+        if (status == 'REQUEST_DENIED' || status == 'INVALID_REQUEST' || status == 'OVER_QUERY_LIMIT') {
+          // Fall back to free OpenStreetMap data if Google Places isn't enabled.
+          final fallback = await _overpassNearby(lat, lng, radius);
+          if (fallback.isNotEmpty) return fallback;
+          return kDebugMode ? _developmentFallback(lat, lng) : [];
+        }
+        return kDebugMode ? _developmentFallback(lat, lng) : [];
+      }
+      final results = data['results'] as List<dynamic>? ?? [];
+      final places = results
           .whereType<Map<String, dynamic>>()
           .map((r) {
             final location = (r['geometry'] as Map<String, dynamic>? ?? {})['location']
@@ -163,10 +185,34 @@ class PlacesService {
           })
           .where((p) => p.name.isNotEmpty)
           .toList();
-    } on Exception {
-      return [];
+      if (places.isEmpty && kDebugMode) return _developmentFallback(lat, lng);
+      return places;
+    } on Exception catch (e) {
+      debugPrint('Places Nearby exception: $e');
+      final fallback = await _overpassNearby(lat, lng, radius);
+      if (fallback.isNotEmpty) return fallback;
+      return kDebugMode ? _developmentFallback(lat, lng) : [];
     }
   }
+
+  List<NearbyPlace> _developmentFallback(double lat, double lng) => [
+        NearbyPlace(
+          name: 'Sample Restaurant',
+          address: 'Development fallback',
+          lat: lat,
+          lng: lng,
+          phone: '',
+          category: 'Restaurant',
+        ),
+        NearbyPlace(
+          name: 'Sample Grocery',
+          address: 'Development fallback',
+          lat: lat,
+          lng: lng,
+          phone: '',
+          category: 'Grocery',
+        ),
+      ];
 
   Future<List<PlacePrediction>> _nominatimAutocomplete(String input) async {
     try {
