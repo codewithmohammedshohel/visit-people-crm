@@ -134,12 +134,20 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
   }
 
   Future<void> _scanCard() async {
-    final result = await context.push<CardScanResult>('/scan');
-    if (result == null || !mounted) return;
-    _applyScan(result);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Card details extracted — please review')),
-    );
+    setState(() => _busy = true);
+    try {
+      final result = await context.push<CardScanResult>('/scan');
+      if (result == null || !mounted) return;
+      _applyScan(result);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Card details extracted — please review')),
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Scan failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _onPlaceChanged(String value) {

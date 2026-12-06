@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/services/config_service.dart';
@@ -139,13 +140,26 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
-            onPressed: _result == null ? null : () => Navigator.of(context).pop(_result),
+            onPressed: _result == null ? null : _useResult,
             icon: const Icon(Icons.check),
             label: const Text('Use details in lead form'),
           ),
         ),
       ),
     );
+  }
+
+  void _useResult() {
+    final result = _result;
+    if (result == null) return;
+    final router = GoRouter.of(context);
+    // If we were pushed from the lead form, pop with the extracted result.
+    // If opened from the bottom nav, replace this route with a prefilled lead.
+    if (router.canPop()) {
+      router.pop(result);
+    } else {
+      router.pushReplacement('/leads/new', extra: result);
+    }
   }
 
   Widget _side(String label, File? image, VoidCallback onClear, VoidCallback onCamera, VoidCallback onGallery) {
