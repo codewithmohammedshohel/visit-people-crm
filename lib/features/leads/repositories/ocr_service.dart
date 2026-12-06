@@ -182,11 +182,14 @@ class OcrService {
   ) async {
     final response = await _dio.post(
       url,
-      // `x-goog-api-key` header per Gemini REST docs; never put key in URL.
-      headers: {'x-goog-api-key': apiKey, 'Content-Type': 'application/json'},
       data: body,
+      // `x-goog-api-key` header per Gemini REST docs; never put key in URL.
       options: Options(
         contentType: 'application/json',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'Content-Type': 'application/json',
+        },
         receiveTimeout: const Duration(seconds: 45),
         sendTimeout: const Duration(seconds: 45),
       ),
