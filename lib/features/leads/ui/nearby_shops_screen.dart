@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/services/location_service.dart';
 import '../../../core/theme.dart';
 import '../repositories/places_service.dart';
 import 'widgets/common_widgets.dart';
@@ -16,6 +17,7 @@ class NearbyShopsScreen extends ConsumerStatefulWidget {
 
 class _NearbyShopsScreenState extends ConsumerState<NearbyShopsScreen> {
   bool _loading = false;
+  bool _permanentlyDenied = false;
   String? _error;
   Position? _position;
   List<NearbyPlace> _places = [];
@@ -27,7 +29,8 @@ class _NearbyShopsScreenState extends ConsumerState<NearbyShopsScreen> {
       _error = null;
     });
     try {
-      var serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final locationService = LocationService();
+      final serviceEnabled = await locationService.isLocationServiceEnabled();
       if (!serviceEnabled) {
         setState(() {
           _error = 'Location services are disabled. Enable GPS and try again.';
@@ -35,14 +38,15 @@ class _NearbyShopsScreenState extends ConsumerState<NearbyShopsScreen> {
         });
         return;
       }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      // Request location permission at runtime before scanning.
+      final granted = await locationService.requestLocationPermission();
+      if (!granted) {
+        final permanentlyDenied = await locationService.isLocationPermanentlyDenied();
         setState(() {
-          _error = 'Location permission is required to find nearby shops.';
+          _permanentlyDenied = permanentlyDenied;
+          _error = permanentlyDenied
+              ? 'Location permission is permanently denied. Open app settings to enable it.'
+              : 'Location permission is required to find nearby shops.';
           _loading = false;
         });
         return;
@@ -167,6 +171,17 @@ class _NearbyShopsScreenState extends ConsumerState<NearbyShopsScreen> {
               ),
               child: Text(_error!, style: const TextStyle(color: AppTheme.accent)),
             ),
+            if (_permanentlyDenied) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: () => LocationService().openAppSettings(),
+                  icon: const Icon(Icons.settings),
+                  label: const Text('Open app settings'),
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 24),
           SectionHeader(title: 'Discovered businesses'),
