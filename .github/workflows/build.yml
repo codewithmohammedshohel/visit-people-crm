@@ -83,7 +83,7 @@ jobs:
               keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
           }
           '''
-              text = preamble + text
+              text = text.replace('android {', preamble + 'android {', 1)
           # Insert signingConfigs before buildTypes if not present.
           if 'signingConfigs {' not in text:
               text = text.replace('android {', 'android {\n    signingConfigs {\n        release {\n            keyAlias keystoreProperties[\'keyAlias\']\n            keyPassword keystoreProperties[\'keyPassword\']\n            storeFile keystoreProperties[\'storeFile\'] ? rootProject.file(keystoreProperties[\'storeFile\']) : null\n            storePassword keystoreProperties[\'storePassword\']\n        }\n    }\n', 1)
