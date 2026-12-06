@@ -41,7 +41,6 @@ dependencies:
   url_launcher: ^6.3.0
   flutter_local_notifications: ^18.0.0
   timezone: ^0.9.4
-  uuid: ^4.4.0
   shared_preferences: ^2.3.2
 
 # Pin the Android geolocation implementation to a Flutter 3.24 compatible release.
