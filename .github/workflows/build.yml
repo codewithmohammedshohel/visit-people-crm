@@ -28,6 +28,11 @@ jobs:
       - name: Generate Android platform folders
         run: flutter create --platforms=android --org com.visitpeople --project-name visit_people_crm .
 
+      - name: Raise Android compileSdk for modern plugins
+        run: |
+          sed -i 's/compileSdkVersion 34/compileSdkVersion 35/' android/app/build.gradle
+          sed -i 's/compileSdk 34/compileSdk 35/' android/app/build.gradle
+
       - name: Get dependencies
         run: flutter pub get
 
