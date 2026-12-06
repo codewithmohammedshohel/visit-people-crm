@@ -1,22 +1,24 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../leads/database/database.dart';
-import '../../../core/network/dio_client.dart';
 
+import '../../../core/network/dio_client.dart';
+import '../../leads/database/database.dart';
+
+/// Offline-first background queue. Local writes are never blocked by sync.
 class SyncManager {
+  SyncManager(this._db, this._dio);
+
   final AppDatabase _db;
   final Dio _dio;
   bool _isSyncing = false;
-
-  SyncManager(this._db, this._dio);
 
   Future<void> addToQueue({
     required String endpoint,
     required String method,
     required String payload,
   }) async {
-    // Write request locally first (Offline-First approach)
     await _db.into(_db.syncQueue).insert(
           SyncQueueCompanion.insert(
             endpoint: endpoint,
@@ -24,47 +26,48 @@ class SyncManager {
             payloadJson: payload,
           ),
         );
-    
-    // Attempt processing immediately if online
-    processQueue();
+    unawaited(processQueue());
   }
 
   Future<void> processQueue() async {
     if (_isSyncing) return;
     _isSyncing = true;
-
     try {
-      final pendingItems = await (_db.select(_db.syncQueue)
-            ..where((tbl) => tbl.retryCount.isLessThanValue(5)))
+      final pending = await (_db.select(_db.syncQueue)
+            ..where((t) => t.retryCount.isLessThanValue(5))
+            ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
           .get();
 
-      for (final item in pendingItems) {
+      for (final item in pending) {
         try {
           final response = await _dio.request(
             item.endpoint,
             data: item.payloadJson,
             options: Options(method: item.httpMethod),
           );
-
-          if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
-            // Remove item from local queue on successful API delivery
-            await (_db.delete(_db.syncQueue)..where((tbl) => tbl.id.equals(item.id))).go();
+          final code = response.statusCode ?? 0;
+          if (code >= 200 && code < 300) {
+            await (_db.delete(_db.syncQueue)..where((t) => t.id.equals(item.id))).go();
           }
-        } on DioException catch (_) {
-          // Increment retry counter if request fails (e.g., poor network)
-          await (_db.update(_db.syncQueue)..where((tbl) => tbl.id.equals(item.id))).write(
-            SyncQueueCompanion(retryCount: Value(item.retryCount + 1)),
-          );
+        } on DioException {
+          await (_db.update(_db.syncQueue)..where((t) => t.id.equals(item.id))).write(
+                SyncQueueCompanion(retryCount: Value(item.retryCount + 1)),
+              );
         }
       }
+    } on Object {
+      // Sync is best-effort; local data is already durable.
     } finally {
       _isSyncing = false;
     }
   }
+
+  Future<int> pendingCount() async {
+    final rows = await _db.select(_db.syncQueue).get();
+    return rows.length;
+  }
 }
 
 final syncManagerProvider = Provider<SyncManager>((ref) {
-  final db = ref.watch(databaseProvider);
-  final dio = DioClient.instance;
-  return SyncManager(db, dio);
+  return SyncManager(ref.watch(databaseProvider), DioClient.instance);
 });

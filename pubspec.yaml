@@ -33,6 +33,7 @@ dependencies:
   google_generative_ai: ^0.4.5
   googleapis: ^13.2.0
   google_sign_in: ^6.2.1
+  http: ^1.2.0
   
   # Utilities
   image_picker: ^1.1.2

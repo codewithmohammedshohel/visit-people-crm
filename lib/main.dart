@@ -1,24 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:visit_people_crm/core/theme.dart';
-import 'package:visit_people_crm/core/services/notification_service.dart';
-import 'package:visit_people_crm/features/leads/ui/dashboard_screen.dart';
+
+import 'core/router.dart';
+import 'core/services/notification_service.dart';
+import 'core/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService.init();
+  await NotificationService.instance.init();
   runApp(const ProviderScope(child: VisitPeopleApp()));
 }
 
-class VisitPeopleApp extends StatelessWidget {
+class VisitPeopleApp extends ConsumerWidget {
   const VisitPeopleApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(appRouterProvider);
+    return MaterialApp.router(
       title: 'VisitPeople CRM',
-      theme: AppTheme.lightTheme,
-      home: const DashboardScreen(),
+      theme: AppTheme.light,
+      routerConfig: router,
+      debugShowCheckedModeBanner: false,
     );
   }
 }

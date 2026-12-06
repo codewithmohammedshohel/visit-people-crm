@@ -1,89 +1,209 @@
+import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../core/network/result.dart';
 
+const String kGoogleServerClientId = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+  defaultValue: '',
+);
+
+class DriveFile {
+  const DriveFile({required this.id, required this.name, this.createdTime});
+  final String id;
+  final String name;
+  final String? createdTime;
+}
+
 abstract class DriveBackupProvider {
+  Future<Result<bool>> signIn();
   Future<Result<String>> uploadBackup(File databaseFile);
-  Future<Result<File>> downloadBackup(String backupId, String destinationPath);
+  Future<Result<File>> downloadBackup(String fileId, String destinationPath);
+  Future<Result<List<DriveFile>>> listBackups();
 }
 
 class GoogleDriveBackupProvider implements DriveBackupProvider {
+  GoogleDriveBackupProvider()
+      : _signIn = GoogleSignIn(
+          scopes: const ['https://www.googleapis.com/auth/drive.file'],
+          serverClientId: kGoogleServerClientId.isEmpty ? null : kGoogleServerClientId,
+        );
+
+  final GoogleSignIn _signIn;
+
+  @override
+  Future<Result<bool>> signIn() async {
+    try {
+      final account = _signIn.currentUser ?? await _signIn.signInSilently() ?? await _signIn.signIn();
+      if (account == null) return const Result.failure('Google sign-in was cancelled.');
+      return const Result.success(true);
+    } on Exception catch (e) {
+      return Result.failure('Google sign-in failed: $e');
+    }
+  }
+
+  Future<Map<String, String>?> _authHeaders() async {
+    final account = _signIn.currentUser ?? await _signIn.signInSilently();
+    if (account == null) return null;
+    return account.authHeaders;
+  }
+
   @override
   Future<Result<String>> uploadBackup(File databaseFile) async {
     try {
-      // Production implementation requires GoogleSignIn & googleapis/drive/v3.dart
-      // Returns remote file ID / URL on success
-      await Future.delayed(const Duration(seconds: 2)); // Simulating upload
-      return const Result.success("google_drive_file_id_12345");
-    } catch (e) {
-      return Result.failure("Google Drive upload failed.", Exception(e.toString()));
+      final headers = await _authHeaders();
+      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      if (!await databaseFile.exists()) {
+        return const Result.failure('Local database is missing.');
+      }
+
+      final name = 'visitpeople_backup_${DateTime.now().millisecondsSinceEpoch}.sqlite';
+      final metadata = jsonEncode({'name': name, 'mimeType': 'application/octet-stream'});
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart'),
+      );
+      request.headers.addAll(headers);
+      request.fields['metadata'] = metadata;
+      request.files.add(
+        await http.MultipartFile.fromPath('media', databaseFile.path),
+      );
+      final response = await request.send().timeout(const Duration(seconds: 60));
+      final body = await response.stream.bytesToString();
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(body) as Map<String, dynamic>;
+        return Result.success('${decoded['id'] ?? ''}');
+      }
+      return Result.failure('Upload failed (${response.statusCode}): $body');
+    } on Exception catch (e) {
+      return Result.failure('Backup failed: $e');
     }
   }
 
   @override
-  Future<Result<File>> downloadBackup(String backupId, String destinationPath) async {
+  Future<Result<File>> downloadBackup(String fileId, String destinationPath) async {
     try {
-      // Production implementation downloads remote backup stream to destinationPath
-      await Future.delayed(const Duration(seconds: 2)); // Simulating download
-      return Result.success(File(destinationPath));
-    } catch (e) {
-      return Result.failure("Google Drive download failed.", Exception(e.toString()));
+      final headers = await _authHeaders();
+      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      final response = await http.get(
+        Uri.parse('https://www.googleapis.com/drive/v3/files/$fileId?alt=media'),
+        headers: headers,
+      ).timeout(const Duration(seconds: 60));
+      if (response.statusCode != 200) {
+        return Result.failure('Download failed (${response.statusCode}).');
+      }
+      final file = File(destinationPath);
+      await file.writeAsBytes(response.bodyBytes);
+      return Result.success(file);
+    } on Exception catch (e) {
+      return Result.failure('Download failed: $e');
+    }
+  }
+
+  @override
+  Future<Result<List<DriveFile>>> listBackups() async {
+    try {
+      final headers = await _authHeaders();
+      if (headers == null) return const Result.failure('Please sign in to Google Drive first.');
+      final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q': "name contains 'visitpeople_backup' and trashed = false",
+        'fields': 'files(id,name,createdTime)',
+        'orderBy': 'createdTime desc',
+        'pageSize': '20',
+      });
+      final response = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        return Result.failure('Could not list backups (${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final files = (decoded['files'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((f) => DriveFile(
+                id: '${f['id'] ?? ''}',
+                name: '${f['name'] ?? ''}',
+                createdTime: f['createdTime'] as String?,
+              ))
+          .where((f) => f.id.isNotEmpty)
+          .toList();
+      return Result.success(files);
+    } on Exception catch (e) {
+      return Result.failure('Could not list backups: $e');
     }
   }
 }
 
 class BackupRestoreService {
-  final DriveBackupProvider _driveProvider;
+  final DriveBackupProvider _drive;
 
-  BackupRestoreService(this._driveProvider);
+  BackupRestoreService(this._drive);
 
-  Future<File> get _dbFile async {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    return File(p.join(dbFolder.path, 'db.sqlite'));
+  static const _autoKey = 'auto_backup_enabled';
+  static const _lastKey = 'last_backup_at';
+  static const _dbName = 'visitpeople.sqlite';
+
+  Future<File> get databaseFile async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File(p.join(dir.path, _dbName));
+  }
+
+  Future<bool> get autoBackupEnabled async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_autoKey) ?? false;
+  }
+
+  Future<void> setAutoBackup(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoKey, enabled);
+  }
+
+  Future<DateTime?> get lastBackupAt async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastKey);
+    if (raw == null) return null;
+    return DateTime.tryParse(raw);
   }
 
   Future<Result<String>> createAndUploadBackup() async {
+    final signedIn = await _drive.signIn();
+    if (signedIn is! Success<bool>) {
+      return Result.failure(signedIn is Failure ? signedIn.message : 'Sign-in failed.');
+    }
+    final db = await databaseFile;
+    final result = await _drive.uploadBackup(db);
+    if (result is Success<String>) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastKey, DateTime.now().toIso8601String());
+    }
+    return result;
+  }
+
+  Future<Result<void>> restoreBackup(String fileId) async {
+    final db = await databaseFile;
+    final temp = File('${db.path}.restore');
+    final downloaded = await _drive.downloadBackup(fileId, temp.path);
+    if (downloaded is! Success<File>) {
+      return Result.failure(
+        downloaded is Failure ? downloaded.message : 'Download failed.',
+      );
+    }
     try {
-      final db = await _dbFile;
-      if (!await db.exists()) {
-        return const Result.failure("Local database file does not exist.");
-      }
-      final result = await _driveProvider.uploadBackup(db);
-      if (result is Success<String>) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('last_backup_timestamp', DateTime.now().toIso8601String());
-      }
-      return result;
-    } catch (e) {
-      return Result.failure("Backup process failed.", Exception(e.toString()));
+      if (await db.exists()) await db.delete();
+      await temp.copy(db.path);
+      if (await temp.exists()) await temp.delete();
+      return const Result.success(null);
+    } on Exception catch (e) {
+      return Result.failure('Restore failed: $e');
     }
   }
 
-  Future<Result<void>> restoreBackup(String backupId) async {
-    try {
-      final db = await _dbFile;
-      final tempPath = "${db.path}.tmp";
-      
-      final downloadResult = await _driveProvider.downloadBackup(backupId, tempPath);
-      
-      if (downloadResult is Success<File>) {
-        final downloadedFile = downloadResult.data;
-        // Replace existing database file atomically
-        if (await db.exists()) {
-          await db.delete();
-        }
-        await downloadedFile.copy(db.path);
-        await downloadedFile.delete();
-        return const Result.success(null);
-      }
-      return Result.failure("Failed to download database backup.");
-    } catch (e) {
-      return Result.failure("Restore process failed.", Exception(e.toString()));
-    }
-  }
+  Future<Result<List<DriveFile>>> listBackups() => _drive.listBackups();
 }
 
 final driveBackupProvider = Provider<DriveBackupProvider>((ref) {
