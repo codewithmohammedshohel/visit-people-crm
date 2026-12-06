@@ -55,6 +55,11 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   actions: [
                     IconButton(
+                      tooltip: 'Settings',
+                      onPressed: () => context.go('/settings'),
+                      icon: const Icon(Icons.settings),
+                    ),
+                    IconButton(
                       tooltip: 'Refresh',
                       onPressed: () => ref.read(leadListProvider.notifier).load(),
                       icon: const Icon(Icons.refresh),

@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/services/config_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -184,6 +185,7 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
       );
       final result = await ref.read(ocrServiceProvider).extractCard(
             compressed ?? bytes,
+            apiKey: ref.read(configProvider).geminiKey,
           );
       if (!mounted) return;
       _applyScan(result);

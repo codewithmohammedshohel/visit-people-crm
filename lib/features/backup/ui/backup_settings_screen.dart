@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/network/result.dart';
@@ -112,7 +113,16 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
   Widget build(BuildContext context) {
     final isFailure = _status?.toLowerCase().contains('fail') ?? false;
     return Scaffold(
-      appBar: AppBar(title: const Text('Backup & restore')),
+      appBar: AppBar(
+        title: const Text('Backup & restore'),
+        actions: [
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings),
+            onPressed: () => context.go('/settings'),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
         children: [

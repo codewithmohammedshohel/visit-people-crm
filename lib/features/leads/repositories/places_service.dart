@@ -1,10 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const String kGoogleMapsApiKey = String.fromEnvironment(
-  'GOOGLE_MAPS_API_KEY',
-  defaultValue: '',
-);
+import '../../../core/services/config_service.dart';
 
 class PlacePrediction {
   const PlacePrediction({
@@ -56,19 +53,21 @@ class PlaceDetails {
 }
 
 class PlacesService {
+  PlacesService(this._dio, this._apiKey);
+
   final Dio _dio;
-  PlacesService(this._dio);
+  final String _apiKey;
 
   static const _base = 'https://maps.googleapis.com/maps/api/place';
 
   Future<List<PlacePrediction>> autocomplete(String input) async {
-    if (input.trim().length < 3 || kGoogleMapsApiKey.isEmpty) return [];
+    if (input.trim().length < 3 || _apiKey.trim().isEmpty) return [];
     try {
       final response = await _dio.get(
         '$_base/autocomplete/json',
         queryParameters: {
           'input': input,
-          'key': kGoogleMapsApiKey,
+          'key': _apiKey.trim(),
           'components': 'country:bd',
           'language': 'en',
         },
@@ -93,13 +92,13 @@ class PlacesService {
   }
 
   Future<PlaceDetails?> details(String placeId) async {
-    if (kGoogleMapsApiKey.isEmpty) return null;
+    if (_apiKey.trim().isEmpty) return null;
     try {
       final response = await _dio.get(
         '$_base/details/json',
         queryParameters: {
           'place_id': placeId,
-          'key': kGoogleMapsApiKey,
+          'key': _apiKey.trim(),
           'fields': 'name,formatted_address,formatted_phone_number,website,geometry,types',
           'language': 'en',
         },
@@ -125,14 +124,14 @@ class PlacesService {
   }
 
   Future<List<NearbyPlace>> nearby(double lat, double lng, {int radius = 1000}) async {
-    if (kGoogleMapsApiKey.isEmpty) return [];
+    if (_apiKey.trim().isEmpty) return [];
     try {
       final response = await _dio.get(
         '$_base/nearbysearch/json',
         queryParameters: {
           'location': '$lat,$lng',
           'radius': radius,
-          'key': kGoogleMapsApiKey,
+          'key': _apiKey.trim(),
           'language': 'en',
         },
         options: Options(receiveTimeout: const Duration(seconds: 10)),
@@ -170,5 +169,5 @@ class PlacesService {
 }
 
 final placesServiceProvider = Provider<PlacesService>((ref) {
-  return PlacesService(Dio());
+  return PlacesService(Dio(), ref.watch(configProvider).mapsKey);
 });

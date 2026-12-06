@@ -5,6 +5,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/services/config_service.dart';
 import '../../../core/theme.dart';
 import '../repositories/ocr_service.dart';
 import 'widgets/common_widgets.dart';
@@ -45,9 +46,10 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
         minWidth: 1400,
         minHeight: 1400,
       );
-      final result = await ref
-          .read(ocrServiceProvider)
-          .extractCard(compressed ?? bytes);
+      final result = await ref.read(ocrServiceProvider).extractCard(
+            compressed ?? bytes,
+            apiKey: ref.read(configProvider).geminiKey,
+          );
       if (!mounted) return;
       setState(() => _result = result);
     } on Object catch (e) {

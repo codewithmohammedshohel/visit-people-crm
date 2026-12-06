@@ -3,11 +3,6 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const String kGeminiApiKey = String.fromEnvironment(
-  'GEMINI_API_KEY',
-  defaultValue: '',
-);
-
 class CardScanResult {
   const CardScanResult({
     required this.contactPersonName,
@@ -70,10 +65,13 @@ class OcrService {
   static const _endpoint =
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
-  Future<CardScanResult> extractCard(List<int> imageBytes) async {
-    if (kGeminiApiKey.isEmpty) {
+  Future<CardScanResult> extractCard(
+    List<int> imageBytes, {
+    required String apiKey,
+  }) async {
+    if (apiKey.trim().isEmpty) {
       throw StateError(
-        'Gemini API key missing. Rebuild with --dart-define=GEMINI_API_KEY=...',
+        'Gemini API key is missing. Open Settings → API keys to add one.',
       );
     }
 
@@ -134,7 +132,7 @@ class OcrService {
     try {
       final response = await _dio.post(
         _endpoint,
-        queryParameters: {'key': kGeminiApiKey},
+        queryParameters: {'key': apiKey.trim()},
         data: body,
         options: Options(
           contentType: 'application/json',

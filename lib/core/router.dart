@@ -12,6 +12,7 @@ import '../features/leads/ui/scan_card_screen.dart';
 import '../features/leads/ui/nearby_shops_screen.dart';
 import '../features/backup/ui/backup_settings_screen.dart';
 import 'theme.dart';
+import 'ui/settings_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -48,6 +49,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/scan', builder: (_, __) => const ScanCardScreen()),
           GoRoute(path: '/nearby', builder: (_, __) => const NearbyShopsScreen()),
           GoRoute(path: '/backup', builder: (_, __) => const BackupSettingsScreen()),
+          GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
         ],
       ),
     ],

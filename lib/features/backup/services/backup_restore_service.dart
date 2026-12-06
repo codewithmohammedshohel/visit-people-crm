@@ -9,11 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/result.dart';
-
-const String kGoogleServerClientId = String.fromEnvironment(
-  'GOOGLE_SERVER_CLIENT_ID',
-  defaultValue: '',
-);
+import '../../../core/services/config_service.dart';
 
 class DriveFile {
   const DriveFile({required this.id, required this.name, this.createdTime});
@@ -30,10 +26,10 @@ abstract class DriveBackupProvider {
 }
 
 class GoogleDriveBackupProvider implements DriveBackupProvider {
-  GoogleDriveBackupProvider()
+  GoogleDriveBackupProvider({required String serverClientId})
       : _signIn = GoogleSignIn(
           scopes: const ['https://www.googleapis.com/auth/drive.file'],
-          serverClientId: kGoogleServerClientId.isEmpty ? null : kGoogleServerClientId,
+          serverClientId: serverClientId.trim().isEmpty ? null : serverClientId.trim(),
         );
 
   final GoogleSignIn _signIn;
@@ -208,7 +204,9 @@ class BackupRestoreService {
 }
 
 final driveBackupProvider = Provider<DriveBackupProvider>((ref) {
-  return GoogleDriveBackupProvider();
+  return GoogleDriveBackupProvider(
+    serverClientId: ref.watch(configProvider).driveClientId,
+  );
 });
 
 final backupRestoreServiceProvider = Provider<BackupRestoreService>((ref) {
