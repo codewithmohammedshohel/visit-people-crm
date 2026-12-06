@@ -1,10 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-
-part 'ocr_service.g.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const String kGeminiApiKey = String.fromEnvironment(
   'GEMINI_API_KEY',
@@ -40,7 +37,7 @@ class CardScanResult {
         .where((e) => e.isNotEmpty)
         .toList();
     final rawCategory = '${json['business_category'] ?? 'Other'}';
-    final allowed = ['Restaurant', 'Grocery', 'Pharmacy', 'Retail', 'Other'];
+    const allowed = ['Restaurant', 'Grocery', 'Pharmacy', 'Retail', 'Other'];
     return CardScanResult(
       contactPersonName: '${json['contact_person_name'] ?? ''}'.trim(),
       designation: '${json['designation'] ?? ''}'.trim(),
@@ -65,19 +62,40 @@ class CardScanResult {
       };
 }
 
-@riverpod
-class OcrService extends _$OcrService {
-  @override
-  void build() {}
+/// Gemini 2.5 Flash OCR client using the REST API (Dio).
+class OcrService {
+  OcrService(this._dio);
+  final Dio _dio;
+
+  static const _endpoint =
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
   Future<CardScanResult> extractCard(List<int> imageBytes) async {
     if (kGeminiApiKey.isEmpty) {
       throw StateError(
-        'Gemini API key is missing. Rebuild with --dart-define=GEMINI_API_KEY=...',
+        'Gemini API key missing. Rebuild with --dart-define=GEMINI_API_KEY=...',
       );
     }
-    final schema = Schema.object(
-      requiredProperties: [
+
+    const schema = {
+      'type': 'OBJECT',
+      'properties': {
+        'contact_person_name': {'type': 'STRING'},
+        'designation': {'type': 'STRING'},
+        'business_name': {'type': 'STRING'},
+        'phone_numbers': {
+          'type': 'ARRAY',
+          'items': {'type': 'STRING'},
+        },
+        'email': {'type': 'STRING'},
+        'website': {'type': 'STRING'},
+        'full_address': {'type': 'STRING'},
+        'business_category': {
+          'type': 'STRING',
+          'enum': ['Restaurant', 'Grocery', 'Pharmacy', 'Retail', 'Other'],
+        },
+      },
+      'required': [
         'contact_person_name',
         'designation',
         'business_name',
@@ -87,45 +105,71 @@ class OcrService extends _$OcrService {
         'full_address',
         'business_category',
       ],
-      properties: {
-        'contact_person_name': Schema.string(),
-        'designation': Schema.string(),
-        'business_name': Schema.string(),
-        'phone_numbers': Schema.array(items: Schema.string()),
-        'email': Schema.string(),
-        'website': Schema.string(),
-        'full_address': Schema.string(),
-        'business_category': Schema.enumString(
-          enumValues: ['Restaurant', 'Grocery', 'Pharmacy', 'Retail', 'Other'],
-        ),
+    };
+
+    final body = {
+      'contents': [
+        {
+          'parts': [
+            {
+              'text': 'Read this visiting card and extract all contact details. '
+                  'Return only the structured JSON defined by the schema. '
+                  'Use an empty string or empty list when a field is missing.'
+            },
+            {
+              'inline_data': {
+                'mime_type': 'image/jpeg',
+                'data': base64Encode(imageBytes),
+              },
+            },
+          ],
+        },
+      ],
+      'generationConfig': {
+        'responseMimeType': 'application/json',
+        'responseSchema': schema,
       },
-    );
+    };
 
-    final model = GenerativeModel(
-      model: 'gemini-2.5-flash',
-      apiKey: kGeminiApiKey,
-      generationConfig: GenerationConfig(
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      ),
-    );
+    try {
+      final response = await _dio.post(
+        _endpoint,
+        queryParameters: {'key': kGeminiApiKey},
+        data: body,
+        options: Options(
+          contentType: 'application/json',
+          receiveTimeout: const Duration(seconds: 45),
+          sendTimeout: const Duration(seconds: 45),
+        ),
+      );
 
-    final prompt = TextPart(
-      'Read this visiting card. Extract every field accurately. '
-      'Use empty string or empty list when information is missing.',
-    );
-    final bytes = imageBytes is Uint8List ? imageBytes : Uint8List.fromList(imageBytes);
-    final response = await model.generateContent([
-      Content.multi([prompt, DataPart('image/jpeg', bytes)]),
-    ]);
-    final text = response.text;
-    if (text == null || text.trim().isEmpty) {
-      throw const FormatException('OCR returned an empty response.');
+      final data = response.data as Map<String, dynamic>;
+      final candidates = data['candidates'] as List<dynamic>? ?? [];
+      if (candidates.isEmpty) {
+        throw const FormatException('Gemini returned no candidates.');
+      }
+      final candidate = candidates.first as Map<String, dynamic>;
+      final content = candidate['content'] as Map<String, dynamic>? ?? {};
+      final parts = content['parts'] as List<dynamic>? ?? [];
+      final text = (parts.isNotEmpty ? parts.first : null) is Map<String, dynamic>
+          ? '${(parts.first as Map<String, dynamic>)['text'] ?? ''}'
+          : '';
+      if (text.trim().isEmpty) {
+        throw const FormatException('Gemini returned an empty response.');
+      }
+      final decoded = jsonDecode(text);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Gemini response was not a JSON object.');
+      }
+      return CardScanResult.fromJson(decoded);
+    } on FormatException {
+      rethrow;
+    } on DioException catch (e) {
+      throw Exception('Gemini request failed: ${e.message ?? e.type.name}');
     }
-    final decoded = jsonDecode(text);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('OCR did not return a JSON object.');
-    }
-    return CardScanResult.fromJson(decoded);
   }
 }
+
+final ocrServiceProvider = Provider<OcrService>((ref) {
+  return OcrService(Dio());
+});

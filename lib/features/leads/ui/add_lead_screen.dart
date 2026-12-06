@@ -182,7 +182,7 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
         minWidth: 1400,
         minHeight: 1400,
       );
-      final result = await ref.read(ocrServiceProvider.notifier).extractCard(
+      final result = await ref.read(ocrServiceProvider).extractCard(
             compressed ?? bytes,
           );
       if (!mounted) return;

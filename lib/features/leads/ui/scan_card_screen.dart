@@ -46,7 +46,7 @@ class _ScanCardScreenState extends ConsumerState<ScanCardScreen> {
         minHeight: 1400,
       );
       final result = await ref
-          .read(ocrServiceProvider.notifier)
+          .read(ocrServiceProvider)
           .extractCard(compressed ?? bytes);
       if (!mounted) return;
       setState(() => _result = result);
