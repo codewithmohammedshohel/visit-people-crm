@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +32,10 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
   GoogleDriveBackupProvider({required String serverClientId})
       : _signIn = GoogleSignIn(
           scopes: const ['https://www.googleapis.com/auth/drive.file'],
+          // `clientId` is used on iOS/macOS; `serverClientId` is the Google
+          // OAuth *Web* client ID used by Android. Both point at the same
+          // client ID configured in Google Cloud / app Settings.
+          clientId: serverClientId.trim().isEmpty ? null : serverClientId.trim(),
           serverClientId: serverClientId.trim().isEmpty ? null : serverClientId.trim(),
         );
 
@@ -43,9 +48,30 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
           _signIn.currentUser ?? await _signIn.signInSilently() ?? await _signIn.signIn();
       if (account == null) return const Result.failure('Google sign-in was cancelled.');
       return const Result.success(true);
+    } on PlatformException catch (e) {
+      return Result.failure(_signInErrorMessage(e));
     } on Exception catch (e) {
       return Result.failure('Google sign-in failed: $e');
     }
+  }
+
+  /// Maps Google Sign-In `PlatformException`s (notably `sign_in_failed`,
+  /// code `10` / DEVELOPER_ERROR) to an actionable message.
+  String _signInErrorMessage(PlatformException e) {
+    final combined = '${e.code} ${e.message ?? ''} ${e.details ?? ''}';
+    final isDeveloperError = combined.contains('sign_in_failed') ||
+        RegExp(r'\b10\b').hasMatch(combined);
+    final buffer = StringBuffer('Google sign-in failed: ${e.code} ${e.message ?? ''}'.trim());
+    if (isDeveloperError) {
+      buffer.write(
+        ' (DEVELOPER_ERROR 10: OAuth misconfiguration). '
+        'Verify: (1) `clientId`/`serverClientId` equals your Google OAuth Web Client ID; '
+        '(2) Android package name `com.visitpeople.visit_people_crm` matches Google Cloud; '
+        '(3) release/debug SHA-1 fingerprints are registered; '
+        '(4) `android/app/google-services.json` is present, up to date, and has matching package name/OAuth clients.',
+      );
+    }
+    return buffer.toString();
   }
 
   @override
@@ -66,7 +92,13 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
   /// interactive sign-in flow when no silently-authenticated user exists.
   Future<Map<String, String>?> _authHeaders() async {
     var account = _signIn.currentUser ?? await _signIn.signInSilently();
-    account ??= await _signIn.signIn(); // automatic interactive sign-in fallback
+    if (account == null) {
+      try {
+        account = await _signIn.signIn(); // automatic interactive sign-in fallback
+      } on PlatformException catch (e) {
+        throw _GoogleSignInException(_signInErrorMessage(e));
+      }
+    }
     if (account == null) return null;
     try {
       return await account.authHeaders;
@@ -157,6 +189,13 @@ class GoogleDriveBackupProvider implements DriveBackupProvider {
       return Result.failure('Could not list backups: $e');
     }
   }
+}
+
+class _GoogleSignInException implements Exception {
+  _GoogleSignInException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 class BackupRestoreService {

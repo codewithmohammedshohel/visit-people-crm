@@ -73,12 +73,14 @@ class OcrService {
   static const _host = 'https://generativelanguage.googleapis.com';
   static const _apiVersion = 'v1beta';
 
-  /// Supported Gemini vision models, tried in order. `gemini-2.5-flash` is
-  /// preferred; `gemini-1.5-flash` is a stable fallback if `2.5` is not
-  /// enabled for a given API key/project.
+  /// Supported stable Gemini vision models, tried in order. `gemini-1.5-pro`
+  /// is preferred; `gemini-1.5-flash` is a stable fallback. The `:generateContent`
+  /// method is appended to the model resource name exactly once.
   static const List<String> _candidateModels = [
-    'gemini-2.5-flash',
+    'gemini-1.5-pro',
     'gemini-1.5-flash',
+    'gemini-1.5-pro-latest',
+    'gemini-1.5-flash-latest',
   ];
 
   String _urlForModel(String model) =>
@@ -96,8 +98,12 @@ class OcrService {
 
     final body = _buildRequestBody(imageBytes);
 
+    // Discover models actually enabled for this key/project; fall back to a
+    // hard-coded list of stable supported models if listing fails.
+    final candidates = await _resolveCandidateModels(apiKey.trim());
+
     DioException? last404;
-    for (final model in _candidateModels) {
+    for (final model in candidates) {
       final url = _urlForModel(model);
       try {
         return await _postAndParse(url, apiKey.trim(), body, model);
@@ -115,7 +121,63 @@ class OcrService {
       }
     }
 
-    throw _wrapDioException(last404!, _urlForModel(_candidateModels.first), _candidateModels.first);
+    throw _wrapDioException(
+      last404!,
+      _urlForModel(candidates.isNotEmpty ? candidates.first : _candidateModels.first),
+      candidates.isNotEmpty ? candidates.first : _candidateModels.first,
+    );
+  }
+
+  Future<List<String>> _resolveCandidateModels(String apiKey) async {
+    final supported = await _listSupportedModels(apiKey);
+    if (supported.isEmpty) return _candidateModels;
+
+    final ordered = <String>[];
+    // Prefer known stable models that are also reported as supported.
+    for (final candidate in _candidateModels) {
+      if (supported.contains(candidate) && !ordered.contains(candidate)) {
+        ordered.add(candidate);
+      }
+    }
+    // Then add any other supported Gemini vision-capable models.
+    for (final name in supported) {
+      if (name.startsWith('gemini-') &&
+          (name.contains('pro') || name.contains('flash')) &&
+          !ordered.contains(name)) {
+        ordered.add(name);
+      }
+    }
+    return ordered.isEmpty ? _candidateModels : ordered;
+  }
+
+  Future<List<String>> _listSupportedModels(String apiKey) async {
+    try {
+      final response = await _dio.get(
+        '$_host/$_apiVersion/models',
+        options: Options(
+          headers: {'x-goog-api-key': apiKey, 'Content-Type': 'application/json'},
+          receiveTimeout: const Duration(seconds: 20),
+        ),
+      );
+      final models = response.data['models'] as List<dynamic>? ?? [];
+      return models
+          .whereType<Map<String, dynamic>>()
+          .where((m) {
+            final methods =
+                (m['supportedGenerationMethods'] as List<dynamic>? ?? [])
+                    .map((e) => '$e')
+                    .toList();
+            return methods.contains('generateContent');
+          })
+          .map((m) {
+            final name = '${m['name'] ?? ''}';
+            return name.startsWith('models/') ? name.substring(7) : name;
+          })
+          .where((name) => name.isNotEmpty)
+          .toList();
+    } on Exception {
+      return [];
+    }
   }
 
   Map<String, dynamic> _buildRequestBody(List<int> imageBytes) {
