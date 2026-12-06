@@ -64,7 +64,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
     setState(() {
       _busy = false;
       if (result is Success<List<DriveFile>>) _backups = result.data;
-      if (result is Failure) {
+      if (result is Failure<List<DriveFile>>) {
         _status = 'Could not list backups: ${result.message}';
       }
     });

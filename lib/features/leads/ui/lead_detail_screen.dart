@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,7 +47,7 @@ class LeadDetailScreen extends ConsumerWidget {
             body: EmptyState(
               icon: Icons.search_off,
               title: 'Lead not found',
-              message: result is Failure ? result.message : 'Unknown error',
+              message: result is Failure<Lead> ? result.message : 'Unknown error',
               actionLabel: 'Back to leads',
               onAction: () => context.go('/leads'),
             ),
@@ -261,7 +261,6 @@ class _LeadDetailViewState extends ConsumerState<_LeadDetailView> {
                                   : (stage == current
                                       ? StepState.editing
                                       : StepState.indexed),
-                              icon: Icon(stage.icon, color: stage.color),
                             );
                           }).toList(),
                         ),

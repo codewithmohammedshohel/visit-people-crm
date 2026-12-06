@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -407,7 +407,7 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
               ),
             const SizedBox(height: 14),
             DropdownButtonFormField<BusinessCategory>(
-              initialValue: _category,
+              value: _category,
               decoration: const InputDecoration(
                 labelText: 'Business category',
                 prefixIcon: Icon(Icons.category),
@@ -437,7 +437,7 @@ class _AddLeadScreenState extends ConsumerState<AddLeadScreen> {
             const SectionHeader(title: 'Deal information'),
             const SizedBox(height: 10),
             DropdownButtonFormField<PipelineStage>(
-              initialValue: _stage,
+              value: _stage,
               decoration: const InputDecoration(
                 labelText: 'Pipeline stage',
                 prefixIcon: Icon(Icons.timeline),

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../core/network/result.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/theme.dart';
+import '../database/database.dart';
 import '../models/pipeline_stage.dart';
 import '../providers/lead_provider.dart';
 import 'widgets/common_widgets.dart';
@@ -168,7 +169,7 @@ class DashboardScreen extends ConsumerWidget {
                       const SizedBox(height: 8),
                       if (state is Loading)
                         const Center(child: CircularProgressIndicator())
-                      else if (state is Failure)
+                      else if (state is Failure<List<Lead>>)
                         EmptyState(
                           icon: Icons.error_outline,
                           title: 'Could not load leads',

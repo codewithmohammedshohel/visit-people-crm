@@ -72,7 +72,7 @@ class PlacesService {
           'components': 'country:bd',
           'language': 'en',
         },
-        options: const Options(receiveTimeout: Duration(seconds: 8)),
+        options: Options(receiveTimeout: const Duration(seconds: 8)),
       );
       final predictions = response.data['predictions'] as List<dynamic>? ?? [];
       return predictions
@@ -103,7 +103,7 @@ class PlacesService {
           'fields': 'name,formatted_address,formatted_phone_number,website,geometry,types',
           'language': 'en',
         },
-        options: const Options(receiveTimeout: Duration(seconds: 8)),
+        options: Options(receiveTimeout: const Duration(seconds: 8)),
       );
       final result = response.data['result'] as Map<String, dynamic>?;
       if (result == null) return null;
@@ -135,7 +135,7 @@ class PlacesService {
           'key': kGoogleMapsApiKey,
           'language': 'en',
         },
-        options: const Options(receiveTimeout: Duration(seconds: 10)),
+        options: Options(receiveTimeout: const Duration(seconds: 10)),
       );
       final results = response.data['results'] as List<dynamic>? ?? [];
       return results

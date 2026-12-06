@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,7 +35,7 @@ class SyncManager {
     _isSyncing = true;
     try {
       final pending = await (_db.select(_db.syncQueue)
-            ..where((t) => t.retryCount.isLessThanValue(5))
+            ..where((t) => t.retryCount.isSmallerThanValue(5))
             ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
           .get();
 

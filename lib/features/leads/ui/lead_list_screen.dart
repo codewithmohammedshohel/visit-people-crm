@@ -162,7 +162,7 @@ class _LeadListScreenState extends ConsumerState<LeadListScreen> {
 
   Widget _buildBody(Result<List<Lead>> state, List<Lead> leads, NumberFormat money) {
     if (state is Loading) return const Center(child: CircularProgressIndicator());
-    if (state is Failure) {
+    if (state is Failure<List<Lead>>) {
       return EmptyState(
         icon: Icons.error_outline,
         title: 'Could not load leads',

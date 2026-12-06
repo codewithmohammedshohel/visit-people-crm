@@ -173,7 +173,8 @@ class BackupRestoreService {
   Future<Result<String>> createAndUploadBackup() async {
     final signedIn = await _drive.signIn();
     if (signedIn is! Success<bool>) {
-      return Result.failure(signedIn is Failure ? signedIn.message : 'Sign-in failed.');
+      return Result.failure(
+          signedIn is Failure<bool> ? signedIn.message : 'Sign-in failed.');
     }
     final db = await databaseFile;
     final result = await _drive.uploadBackup(db);
@@ -190,7 +191,7 @@ class BackupRestoreService {
     final downloaded = await _drive.downloadBackup(fileId, temp.path);
     if (downloaded is! Success<File>) {
       return Result.failure(
-        downloaded is Failure ? downloaded.message : 'Download failed.',
+        downloaded is Failure<File> ? downloaded.message : 'Download failed.',
       );
     }
     try {

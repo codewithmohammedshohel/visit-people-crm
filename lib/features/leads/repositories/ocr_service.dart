@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -109,12 +110,13 @@ class OcrService extends _$OcrService {
       ),
     );
 
-    const prompt = TextPart(
+    final prompt = TextPart(
       'Read this visiting card. Extract every field accurately. '
       'Use empty string or empty list when information is missing.',
     );
+    final bytes = imageBytes is Uint8List ? imageBytes : Uint8List.fromList(imageBytes);
     final response = await model.generateContent([
-      Content.multi([prompt, DataPart('image/jpeg', imageBytes)]),
+      Content.multi([prompt, DataPart('image/jpeg', bytes)]),
     ]);
     final text = response.text;
     if (text == null || text.trim().isEmpty) {
