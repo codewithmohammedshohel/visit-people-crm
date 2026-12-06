@@ -1,7 +1,7 @@
 name: visit_people_crm
 description: A high-performance, offline-first Field Sales & B2B CRM for field representatives.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
