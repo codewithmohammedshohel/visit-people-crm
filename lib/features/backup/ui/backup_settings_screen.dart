@@ -5,8 +5,10 @@ import 'package:intl/intl.dart';
 
 import '../../../core/network/result.dart';
 import '../../../core/theme.dart';
+import '../../leads/database/database.dart';
 import '../../leads/ui/widgets/common_widgets.dart';
 import '../services/backup_restore_service.dart';
+import '../services/lead_csv_exporter.dart';
 
 class BackupSettingsScreen extends ConsumerStatefulWidget {
   const BackupSettingsScreen({super.key});
@@ -137,6 +139,25 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
         Loading() => null,
       };
     });
+  }
+
+  Future<void> _exportCsv() async {
+    setState(() => _busy = true);
+    try {
+      final db = ref.read(databaseProvider);
+      final file = await LeadCsvExporter.exportLeads(db);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = 'CSV exported: ${file.path}';
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _status = 'CSV export failed: $e';
+      });
+    }
   }
 
   Future<void> _localRestore() async {
@@ -328,6 +349,15 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                       onPressed: _busy ? null : _listBackups,
                       icon: const Icon(Icons.folder_open),
                       label: const Text('List saved backups'),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 52,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _exportCsv,
+                      icon: const Icon(Icons.table_chart),
+                      label: const Text('Export leads CSV'),
                     ),
                   ),
                   const SizedBox(height: 14),

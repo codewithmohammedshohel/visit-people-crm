@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -110,6 +111,20 @@ class _LeadDetailViewState extends ConsumerState<_LeadDetailView> {
         backgroundColor: ok ? AppTheme.success : AppTheme.danger,
       ),
     );
+  }
+
+  Future<void> _copySummary(Lead lead) async {
+    final summary = [
+      lead.businessName,
+      if (lead.contactPersonName.isNotEmpty) lead.contactPersonName,
+      if (lead.phoneNumber.isNotEmpty) 'Phone: ${lead.phoneNumber}',
+      if (lead.email.isNotEmpty) 'Email: ${lead.email}',
+      if (lead.address.isNotEmpty) 'Address: ${lead.address}',
+      'Stage: ${lead.pipelineStage}',
+      'MRR: ${lead.mrr}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: summary));
+    _toast('Lead summary copied.');
   }
 
   Future<void> _tagLocation(Lead lead) async {
@@ -225,6 +240,11 @@ class _LeadDetailViewState extends ConsumerState<_LeadDetailView> {
               ),
             ),
             actions: [
+              IconButton(
+                tooltip: 'Copy summary',
+                icon: const Icon(Icons.copy),
+                onPressed: () => _copySummary(lead),
+              ),
               IconButton(
                 tooltip: 'Edit lead',
                 icon: const Icon(Icons.edit),
