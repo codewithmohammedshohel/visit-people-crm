@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,13 +58,31 @@ class CardScanResult {
       };
 }
 
-/// Gemini 2.5 Flash OCR client using the REST API (Dio).
+/// Gemini Flash OCR client using the public REST `generateContent` endpoint.
+///
+/// * Model names are kept in [_candidateModels]; the first supported model wins.
+/// * API version path is `v1beta`.
+/// * The key is sent via the `x-goog-api-key` header, NOT in the URL, so it is
+///   never leaked in logs, error messages or stack traces.
+/// * The request body uses the documented `contents[].parts[].inline_data`
+///   structure and `generationConfig.responseMimeType` / `responseSchema`.
 class OcrService {
   OcrService(this._dio);
   final Dio _dio;
 
-  static const _endpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  static const _host = 'https://generativelanguage.googleapis.com';
+  static const _apiVersion = 'v1beta';
+
+  /// Supported Gemini vision models, tried in order. `gemini-2.5-flash` is
+  /// preferred; `gemini-1.5-flash` is a stable fallback if `2.5` is not
+  /// enabled for a given API key/project.
+  static const List<String> _candidateModels = [
+    'gemini-2.5-flash',
+    'gemini-1.5-flash',
+  ];
+
+  String _urlForModel(String model) =>
+      '$_host/$_apiVersion/models/$model:generateContent';
 
   Future<CardScanResult> extractCard(
     List<int> imageBytes, {
@@ -75,6 +94,31 @@ class OcrService {
       );
     }
 
+    final body = _buildRequestBody(imageBytes);
+
+    DioException? last404;
+    for (final model in _candidateModels) {
+      final url = _urlForModel(model);
+      try {
+        return await _postAndParse(url, apiKey.trim(), body, model);
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 404) {
+          // Model not found / not enabled for this key — try next supported model.
+          last404 = e;
+          developer.log(
+            'Gemini model "$model" returned 404; trying next model',
+            name: 'OcrService',
+          );
+          continue;
+        }
+        throw _wrapDioException(e, url, model);
+      }
+    }
+
+    throw _wrapDioException(last404!, _urlForModel(_candidateModels.first), _candidateModels.first);
+  }
+
+  Map<String, dynamic> _buildRequestBody(List<int> imageBytes) {
     const schema = {
       'type': 'OBJECT',
       'properties': {
@@ -105,14 +149,14 @@ class OcrService {
       ],
     };
 
-    final body = {
+    return {
       'contents': [
         {
           'parts': [
             {
               'text': 'Read this visiting card and extract all contact details. '
                   'Return only the structured JSON defined by the schema. '
-                  'Use an empty string or empty list when a field is missing.'
+                  'Use an empty string or empty list when a field is missing.',
             },
             {
               'inline_data': {
@@ -128,43 +172,98 @@ class OcrService {
         'responseSchema': schema,
       },
     };
+  }
 
-    try {
-      final response = await _dio.post(
-        _endpoint,
-        queryParameters: {'key': apiKey.trim()},
-        data: body,
-        options: Options(
-          contentType: 'application/json',
-          receiveTimeout: const Duration(seconds: 45),
-          sendTimeout: const Duration(seconds: 45),
-        ),
-      );
+  Future<CardScanResult> _postAndParse(
+    String url,
+    String apiKey,
+    Map<String, dynamic> body,
+    String model,
+  ) async {
+    final response = await _dio.post(
+      url,
+      // `x-goog-api-key` header per Gemini REST docs; never put key in URL.
+      headers: {'x-goog-api-key': apiKey, 'Content-Type': 'application/json'},
+      data: body,
+      options: Options(
+        contentType: 'application/json',
+        receiveTimeout: const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 45),
+      ),
+    );
 
-      final data = response.data as Map<String, dynamic>;
-      final candidates = data['candidates'] as List<dynamic>? ?? [];
-      if (candidates.isEmpty) {
-        throw const FormatException('Gemini returned no candidates.');
-      }
-      final candidate = candidates.first as Map<String, dynamic>;
-      final content = candidate['content'] as Map<String, dynamic>? ?? {};
-      final parts = content['parts'] as List<dynamic>? ?? [];
-      final text = (parts.isNotEmpty ? parts.first : null) is Map<String, dynamic>
-          ? '${(parts.first as Map<String, dynamic>)['text'] ?? ''}'
-          : '';
-      if (text.trim().isEmpty) {
-        throw const FormatException('Gemini returned an empty response.');
-      }
-      final decoded = jsonDecode(text);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('Gemini response was not a JSON object.');
-      }
-      return CardScanResult.fromJson(decoded);
-    } on FormatException {
-      rethrow;
-    } on DioException catch (e) {
-      throw Exception('Gemini request failed: ${e.message ?? e.type.name}');
+    final data = response.data as Map<String, dynamic>;
+    final candidates = data['candidates'] as List<dynamic>? ?? [];
+    if (candidates.isEmpty) {
+      throw const FormatException('Gemini returned no candidates.');
     }
+    final candidate = candidates.first as Map<String, dynamic>;
+    final content = candidate['content'] as Map<String, dynamic>? ?? {};
+    final parts = content['parts'] as List<dynamic>? ?? [];
+    final firstPart = parts.isNotEmpty ? parts.first : null;
+    final text = firstPart is Map<String, dynamic>
+        ? '${firstPart['text'] ?? ''}'
+        : '';
+    if (text.trim().isEmpty) {
+      throw const FormatException('Gemini returned an empty response.');
+    }
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Gemini response was not a JSON object.');
+    }
+    return CardScanResult.fromJson(decoded);
+  }
+
+  GeminiException _wrapDioException(DioException e, String url, String model) {
+    final status = e.response?.statusCode;
+    final responseBody = _stringifyBody(e.response?.data);
+    // Log URL without query params; key is header-only, never logged.
+    developer.log(
+      'Gemini request failed model=$model status=$status url=$url '
+      'type=${e.type.name} body=$responseBody message=${e.message}',
+      name: 'OcrService',
+    );
+    return GeminiException(
+      statusCode: status,
+      url: url,
+      model: model,
+      responseBody: responseBody,
+      message: e.message ?? e.type.name,
+    );
+  }
+
+  String _stringifyBody(Object? data) {
+    if (data == null) return '';
+    try {
+      return data is String ? data : jsonEncode(data);
+    } on Object {
+      return '$data';
+    }
+  }
+}
+
+class GeminiException implements Exception {
+  const GeminiException({
+    required this.statusCode,
+    required this.url,
+    required this.model,
+    required this.responseBody,
+    required this.message,
+  });
+
+  final int? statusCode;
+  final String url;
+  final String model;
+  final String responseBody;
+  final String message;
+
+  @override
+  String toString() {
+    final body = responseBody.trim();
+    return 'Gemini API error'
+        '${statusCode != null ? ' (HTTP $statusCode)' : ''} '
+        'on model "$model" at $url: $message'
+        '${body.isNotEmpty ? ' — response: $body' : ''}';
   }
 }
 
